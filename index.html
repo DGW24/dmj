@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Picture → Data URI (Offline)</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#7c3aed}
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:Arial, Helvetica, sans-serif;color:#e6eef6;background:linear-gradient(180deg,#071025 0%, #081828 100%);display:flex;align-items:center;justify-content:center;padding:28px}
+    .wrap{width:100%;max-width:1100px}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:18px}
+    .card{background:rgba(255,255,255,0.03);padding:16px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6);}
+
+    .drop{border:2px dashed rgba(255,255,255,0.06);padding:18px;border-radius:10px;min-height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px}
+    .drop.dragover{background:linear-gradient(90deg, rgba(124,58,237,0.06), rgba(34,197,94,0.03));border-color:rgba(124,58,237,0.6)}
+
+    input[type=file]{display:none}
+    .btn{background:linear-gradient(90deg,var(--accent),#4f46e5);color:white;padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    textarea{width:100%;min-height:160px;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:#e6eef6;font-family:monospace;font-size:13px}
+    .meta{color:var(--muted);font-size:13px;margin-top:8px}
+    label.small{font-size:12px;color:var(--muted)}
+    .preview img{max-width:100%;border-radius:8px;display:block}
+    .controls{display:flex;gap:8px;align-items:center}
+    select,input[type=number]{padding:6px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:#e6eef6}
+    footer{margin-top:10px;color:var(--muted);font-size:12px}
+    .copy{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.04);padding:8px;border-radius:8px;cursor:pointer}
+    @media (max-width:980px){.grid{grid-template-columns:1fr;}.card{padding:12px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Picture → Data URI (offline)</h1>
+        <p class="lead">Convert images to base64 data URIs and back — runs fully in your browser (no server).</p>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="drop" id="drop">
+          <strong id="dropHint">Drag & drop an image here</strong>
+          <p class="meta">or <label class="btn" for="fileInput" style="display:inline-block;cursor:pointer">Choose file</label></p>
+          <input id="fileInput" type="file" accept="image/*">
+          <div class="meta" id="fileMeta"></div>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="controls">
+            <label class="small">Format:</label>
+            <select id="formatSelect">
+              <option value="image/png">PNG</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/webp">WebP</option>
+            </select>
+            <label class="small">Quality (for JPEG/WebP):</label>
+            <input id="quality" type="number" min="0.1" max="1" step="0.1" value="0.92" style="width:80px">
+            <label class="small">Max width (px, 0 = keep):</label>
+            <input id="maxw" type="number" min="0" step="1" value="0" style="width:80px">
+            <button class="btn" id="convertBtn">Convert → Data URI</button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="small">Data URI (base64):</label>
+          <textarea id="dataUri" placeholder="Data URI will appear here..."></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="btn" id="copyBtn">Copy</button>
+            <button class="btn" id="downloadTxt">Download .txt</button>
+            <button class="btn" id="clearBtn" style="background:transparent;border:1px solid rgba(255,255,255,0.06)">Clear</button>
+          </div>
+          <div class="meta" id="sizeInfo"></div>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="small">Paste a data URI here to preview & save as file:</label>
+          <textarea id="pasteUri" placeholder="Paste data:image/... here and click 'Load' to preview."></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" id="loadPaste">Load</button><button class="btn" id="saveAsFile">Save as image file</button></div>
+        </div>
+
+      </section>
+
+      <aside class="card">
+        <div class="preview" id="previewBox">
+          <p class="meta">Preview will appear here.</p>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="small">Quick actions</label>
+          <div class="row" style="margin-top:8px">
+            <button class="copy" id="downloadImg">Download image</button>
+            <button class="copy" id="openNew">Open in new tab</button>
+            <button class="copy" id="copyImg">Copy image to clipboard</button>
+          </div>
+        </div>
+
+        <footer>
+          Works offline in modern browsers. All conversions happen locally. You can resize/compress before encoding.
+        </footer>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // Helpers
+    const el = id => document.getElementById(id);
+    const drop = el('drop');
+    const fileInput = el('fileInput');
+    const fileMeta = el('fileMeta');
+    const dataUriTA = el('dataUri');
+    const pasteTA = el('pasteUri');
+    const previewBox = el('previewBox');
+    const sizeInfo = el('sizeInfo');
+
+    let lastBlob = null;
+
+    function humanBytes(b){
+      if(!b) return '0 B';
+      const s=['B','KB','MB','GB']; let i=0; while(b>=1024 && i<3){b/=1024;i++} return b.toFixed(2)+' '+s[i];
+    }
+
+    // Drag & drop
+    ['dragenter','dragover'].forEach(ev=>{drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('dragover');})});
+    ['dragleave','drop'].forEach(ev=>{drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('dragover');})});
+    drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0]; if(f) handleFile(f)});
+    fileInput.addEventListener('change',e=>{const f=e.target.files[0]; if(f) handleFile(f)});
+
+    function handleFile(file){
+      fileMeta.textContent = `${file.name} — ${humanBytes(file.size)} — ${file.type || 'unknown'}`;
+      const reader = new FileReader();
+      reader.onload = ()=>{
+        const arrayBuf = reader.result;
+        // Create blob for preview
+        const blob = new Blob([arrayBuf], {type: file.type});
+        lastBlob = blob;
+        showPreview(URL.createObjectURL(blob));
+        // Pre-fill paste area with original data URI for convenience
+        blobToDataURL(blob).then(uri=>{ pasteTA.value = uri; dataUriTA.value = uri; updateSize(uri); });
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function blobToDataURL(blob){
+      return new Promise((res, rej)=>{
+        const r = new FileReader(); r.onload = ()=>res(r.result); r.onerror = rej; r.readAsDataURL(blob);
+      });
+    }
+
+    function showPreview(src){
+      previewBox.innerHTML = '';
+      const img = document.createElement('img'); img.src = src; img.alt='preview';
+      img.onload = ()=>URL.revokeObjectURL(src);
+      previewBox.appendChild(img);
+    }
+
+    // Convert via canvas (for resize/quality control)
+    el('convertBtn').addEventListener('click', async ()=>{
+      if(!lastBlob){ alert('Please choose or drop an image first.'); return; }
+      const format = el('formatSelect').value;
+      const quality = parseFloat(el('quality').value) || 0.92;
+      const maxw = parseInt(el('maxw').value)||0;
+
+      const img = await blobToImage(lastBlob);
+      let [w,h]=[img.width,img.height];
+      if(maxw>0 && w>maxw){ h=Math.round(h*(maxw/w)); w=maxw; }
+      const canvas = document.createElement('canvas'); canvas.width=w; canvas.height=h;
+      const ctx = canvas.getContext('2d'); ctx.drawImage(img,0,0,w,h);
+      const dataUrl = canvas.toDataURL(format, quality);
+      dataUriTA.value = dataUrl;
+      updateSize(dataUrl);
+      showPreview(dataUrl);
+    });
+
+    function blobToImage(blob){
+      return new Promise((res,rej)=>{
+        const url = URL.createObjectURL(blob); const img = new Image(); img.onload = ()=>{URL.revokeObjectURL(url); res(img)}; img.onerror = rej; img.src = url;
+      });
+    }
+
+    function updateSize(dataUrl){
+      const base64 = dataUrl.split(',')[1]||'';
+      const bytes = Math.ceil((base64.length * 3) / 4);
+      sizeInfo.textContent = `Data URI ≈ ${humanBytes(bytes)}; length ${base64.length} chars`;
+    }
+
+    // Copy data URI to clipboard
+    el('copyBtn').addEventListener('click', async ()=>{
+      try{ await navigator.clipboard.writeText(dataUriTA.value); el('copyBtn').textContent='Copied ✓'; setTimeout(()=>el('copyBtn').textContent='Copy',1200);}catch(e){alert('Copy failed: '+e)}
+    });
+
+    // Download text file containing the data URI
+    el('downloadTxt').addEventListener('click', ()=>{
+      const txt = dataUriTA.value;
+      if(!txt){ alert('No data URI to download.'); return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download='image-data-uri.txt'; document.body.appendChild(a); a.click(); a.remove();
+    });
+
+    el('clearBtn').addEventListener('click', ()=>{ dataUriTA.value=''; pasteTA.value=''; previewBox.innerHTML='<p class="meta">Preview will appear here.</p>'; fileMeta.textContent=''; sizeInfo.textContent=''; lastBlob = null; });
+
+    // Load pasted URI and preview
+    el('loadPaste').addEventListener('click', ()=>{
+      const uri = pasteTA.value.trim(); if(!uri){alert('Paste a data URI first.');return}
+      if(!uri.startsWith('data:')){alert('That does not look like a data URI.');return}
+      dataUriTA.value = uri; updateSize(uri); showPreview(uri);
+    });
+
+    // Save pasted as file
+    el('saveAsFile').addEventListener('click', ()=>{
+      const uri = pasteTA.value.trim()||dataUriTA.value.trim(); if(!uri){alert('No data URI available to save.');return}
+      const mime = uri.substring(5, uri.indexOf(';'))||'application/octet-stream';
+      const bstr = atob(uri.split(',')[1]);
+      let n = bstr.length; const u8 = new Uint8Array(n);
+      while(n--) u8[n] = bstr.charCodeAt(n);
+      const blob = new Blob([u8], {type:mime});
+      const ext = mime.split('/')[1].split('+')[0]||'bin';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'image.'+ext; document.body.appendChild(a); a.click(); a.remove();
+    });
+
+    // Download image from current dataUriTA
+    el('downloadImg').addEventListener('click', ()=>{ el('saveAsFile').click(); });
+
+    el('openNew').addEventListener('click', ()=>{ const uri = dataUriTA.value.trim(); if(!uri){alert('No data URI');return} window.open(uri, '_blank'); });
+
+    el('copyImg').addEventListener('click', async ()=>{
+      try{
+        const uri = dataUriTA.value.trim(); if(!uri){alert('No data URI');return}
+        const res = await fetch(uri); const blob = await res.blob(); await navigator.clipboard.write([new ClipboardItem({[blob.type]: blob})]); alert('Image copied to clipboard');
+      }catch(e){alert('Copy image failed: '+e)}
+    });
+
+    // If user pastes image file (Ctrl+V) into the page, handle it
+    window.addEventListener('paste', e=>{
+      const items = e.clipboardData && e.clipboardData.items; if(!items) return;
+      for(const it of items){ if(it.kind==='file' && it.type.startsWith('image/')){ const file = it.getAsFile(); handleFile(file); return; } }
+    });
+
+  </script>
+
+  <!--
+    Usage notes:
+    - Save this HTML file and open it in a modern browser to use it offline.
+    - Drop or choose an image, optionally resize or change quality, then click Convert.
+    - The resulting Data URI is shown — you can copy it, download as .txt, or save the image back to disk.
+    - All processing happens locally in your browser; no data is uploaded.
+  -->
+</body>
+</html>
